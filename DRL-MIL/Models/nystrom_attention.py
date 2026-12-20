@@ -78,7 +78,7 @@ class NystromAttention(nn.Module):
                 mask = F.pad(mask, (padding, 0), value = False)
 
         # derive query, keys, values
-        
+
         q, k, v = self.to_qkv(x).chunk(3, dim = -1)
 
         q, k, v = map(lambda t: rearrange(t, 'b n (h d) -> b h n d', h = h), (q, k, v))
@@ -144,6 +144,10 @@ class NystromAttention(nn.Module):
         out = self.to_out(out)
         out = out[:, -n:]
 
+        if return_attn == "cls":
+            # Left-padding precedes CLS. Compute just its row, avoiding a full N x N map.
+            row = attn1[:, :, -n, :].unsqueeze(-2) @ attn2_inv @ attn3
+            return out, row[:, :, 0, -n:].mean(dim=1)
         if return_attn:
             attn = attn1 @ attn2_inv @ attn3
             return out, attn
@@ -188,7 +192,7 @@ class Nystromformer(nn.Module):
         attn_values_residual = True,
         attn_values_residual_conv_kernel = 33,
         attn_dropout = 0.,
-        ff_dropout = 0.   
+        ff_dropout = 0.
     ):
         super().__init__()
 

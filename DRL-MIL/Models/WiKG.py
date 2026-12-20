@@ -1,9 +1,9 @@
 import torch
 
-torch.autograd.set_detect_anomaly(True)
+
 import torch.nn as nn
 import torch.nn.functional as F
-from torch_geometric.nn import global_mean_pool, global_max_pool, GlobalAttention
+
 
 
 class WiKG(nn.Module):
@@ -40,16 +40,16 @@ class WiKG(nn.Module):
         self.norm = nn.LayerNorm(dim_hidden)
         # self.fc = nn.Linear(dim_hidden, n_classes)
 
-        if pool == "mean":
-            self.readout = global_mean_pool
-        elif pool == "max":
-            self.readout = global_max_pool
-        elif pool == "attn":
+        self.pool = pool
+        if pool not in ("mean", "max", "attn"):
+            raise ValueError(pool)
+        if pool == "attn":
+            from torch_geometric.nn import GlobalAttention
             att_net = nn.Sequential(nn.Linear(dim_hidden, dim_hidden // 2), nn.LeakyReLU(),
                                     nn.Linear(dim_hidden // 2, 1))
             self.readout = GlobalAttention(att_net)
 
-    def forward(self, x):
+    def forward(self, x, scores=False):
 
         x = x.unsqueeze(0)
         x = self._fc1(x)  # [B,N,C]
@@ -62,7 +62,7 @@ class WiKG(nn.Module):
 
         # construct neighbour
         attn_logit = (e_h * self.scale) @ e_t.transpose(-2, -1)  # 1
-        topk_weight, topk_index = torch.topk(attn_logit, k=self.topk, dim=-1)
+        topk_weight, topk_index = torch.topk(attn_logit, k=min(self.topk, x.size(1)), dim=-1)
 
         # add an extra dimension to the index tensor, making it available for advanced indexing, aligned with the dimensions of e_t
         topk_index = topk_index.to(torch.long)
@@ -81,7 +81,7 @@ class WiKG(nn.Module):
                                                                        e_h.unsqueeze(2))  # 1 pixel wise   2 matmul
 
         # gated knowledge attention
-        e_h_expand = e_h.unsqueeze(2).expand(-1, -1, self.topk, -1)
+        e_h_expand = e_h.unsqueeze(2).expand(-1, -1, topk_index.size(2), -1)
         gate = torch.tanh(e_h_expand + eh_r)
         ka_weight = torch.einsum('ijkl,ijkm->ijk', Nb_h, gate)
 
@@ -101,20 +101,16 @@ class WiKG(nn.Module):
 
         h = self.message_dropout(embedding)
 
-        h = self.readout(h.squeeze(0), batch=None)
+        importance = h.squeeze(0).norm(dim=-1) if scores else None
+        if self.pool == "mean":
+            h = h.mean(dim=1)
+        elif self.pool == "max":
+            h = h.amax(dim=1)
+        else:
+            h = self.readout(h.squeeze(0), batch=None)
         h = self.norm(h)
         # h = self.fc(h)
 
         # return h,ka_prob
 
-        return h
-
-
-if __name__ == "__main__":
-    data = torch.randn((1, 10000, 384)).cuda()
-    model = WiKG(dim_in=384, dim_hidden=512, topk=6, n_classes=2, agg_type='bi-interaction', dropout=0.3,
-                 pool='attn').cuda()
-    output = model(data)
-    print(output.shape)
-
-
+        return (h, importance) if scores else h

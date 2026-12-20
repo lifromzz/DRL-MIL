@@ -1,19 +1,19 @@
+"""Backbone factories for one bag of shape [N, D]."""
 
-def model_load(args):
-    if args.model_name == 'abmil':
-        import Models.abmil as mil
-        intervention_model = mil.Attention(in_size=args.input_dim).cuda()
-        observation_model = mil.Attention(in_size=args.input_dim).cuda()
-    elif args.model_name == "ilra":
-        from Models.ILRA import ILRA
-        intervention_model = ILRA(feat_dim=args.input_dim, hidden_feat=args.hidden_dim).cuda()
-        observation_model = ILRA(feat_dim=args.input_dim, hidden_feat=args.hidden_dim).cuda()
-    elif args.model_name == "wikg":
-        from  Models.WiKG import WiKG
-        intervention_model = WiKG(dim_in=args.input_dim).cuda()
-        observation_model = WiKG(dim_in=args.input_dim).cuda()
-    elif args.model_name == "transmil":
-        from Models.TransMIL import TransMIL
-        intervention_model = TransMIL(input_dim=args.input_dim,n_classes=args.nclass).cuda()
-        observation_model = TransMIL(input_dim=args.input_dim,n_classes=args.nclass).cuda()
-    return intervention_model,observation_model
+from Models.abmil import Attention
+from Models.ILRA import ILRA
+from Models.TransMIL import TransMIL
+from Models.WiKG import WiKG
+
+
+def encoder(name, dim, classes, hidden_dim):
+    if name == "abmil":
+        return Attention(in_size=dim)
+    if name == "ilra":
+        return ILRA(feat_dim=dim, hidden_feat=hidden_dim, num_layers=2, num_heads=8, topk=1, ln=True)
+    if name == "transmil":
+        return TransMIL(input_dim=dim, n_classes=classes)
+    if name == "wikg":
+        return WiKG(dim_in=dim, dim_hidden=512, topk=6, agg_type="bi-interaction",
+                    dropout=0.3, pool="mean")
+    raise ValueError(f"Unknown backbone: {name}")

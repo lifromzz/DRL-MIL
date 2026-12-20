@@ -26,7 +26,7 @@ class Attention(nn.Module):
 
         # self.classifier = nn.Linear(in_size, 1)
 
-    def forward(self, x):
+    def forward(self, x, scores=False):
         # x=self.projecter(x)
 
         A = self.attention(x)  # NxK
@@ -38,7 +38,7 @@ class Attention(nn.Module):
         # Y_prob = self.classifier(z)
 
         # return Y_prob, x, A
-        return z
+        return (z, A.flatten()) if scores else z
 
 
 
@@ -115,4 +115,3 @@ class GatedAttention(nn.Module):
         neg_log_likelihood = -1. * (Y * torch.log(Y_prob) + (1. - Y) * torch.log(1. - Y_prob))  # negative log bernoulli
 
         return neg_log_likelihood, A
-

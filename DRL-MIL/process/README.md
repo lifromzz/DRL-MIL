@@ -1,27 +1,47 @@
-# Five-fold data splits
+# WSI preprocessing and five-fold partitions
 
-These are portable versions of the original `create_patient_split.py` and
-`create_kflod.py` (historical spelling retained). Dataset locations are command-line
-arguments; the original seed, stratification, row order, and splitting rules are
-preserved. Input validation rejects missing identifiers and duplicate slides.
+## From WSI to RGB patches
+
+Run from the inner `DRL-MIL` directory after the [environment setup](../../README.md#start-from-a-fresh-clone).
+
+```bash
+python process/patch_wsi.py --input inputs/BRACS --output outputs/BRACS/patches
+```
+
+The input can be one OpenSlide-readable WSI or a directory searched recursively
+for SVS, TIFF, NDPI, MRXS and SCN files. Use unique slide stems matching the
+manifest. The script reads native X/Y microns per pixel, selects an appropriate
+pyramid level and resamples to 2.0 microns/pixel (5x). The level index varies
+between scanners. If metadata are missing, pass verified native resolutions
+with `--mpp X Y` for that slide. An override applies to every input in the call.
+
+1. Convert the 5x RGB field to HSV. Smooth saturation with a 7 x 7 median filter.
+2. Apply Otsu thresholding, then closing with a 20 x 20 rectangular kernel.
+3. Fill external contours of area at least 500 pixels.
+4. Scan full 256 x 256 windows on a 256-pixel grid, starting at the top left.
+   Retain windows with strictly more than 80% tissue. Discard partial edges.
+
+The output contains a subfolder per slide, lossless PNGs named by 5x coordinates
+and a JSON record of the resolution and patch count. Reading uses bounded tiles.
+The 5x image and segmentation arrays must fit into host memory. Use a fresh
+destination to avoid mixing patch sets. Existing slide directories and slides
+with no valid patches raise errors. Use both [encoders](../feature_extraction/README.md)
+on the same output.
 
 ## Which split is which?
 
-| Script | Splitting unit | Outer test split | Inner validation split |
+| Script | Unit | Outer test fold | Inner validation split |
 | --- | --- | --- | --- |
-| `create_patient_split.py` | Patient/case, followed by expansion to all slides | `StratifiedKFold(5, shuffle=True, random_state=42)` on case labels | Stratified on case labels; 20% of the remaining patients |
-| `create_kflod.py` | One CSV row = one unique slide | `KFold(5, shuffle=True, random_state=42)`; **not stratified** | Stratified on slide `STAS`; 20% of the remaining slides |
+| `create_patient_split.py` | Patient, then all slides | Five stratified case folds | Stratified by case label |
+| `create_kflod.py` | Slide | Five stratified slide folds | Stratified by STAS |
+| `create_kflod.py --legacy` | Slide | Original unstratified KFold | Stratified by STAS |
 
-With five folds, the approximate train/validation/test proportions are
-**64% / 16% / 20%** of the splitting units. Patient-level slide counts can differ
-from these proportions because patients have different numbers of slides.
-Every patient (or slide for the slide protocol) appears in exactly one test fold.
-Train/validation membership can change between folds. This is not nested CV.
-
-Patient-level splitting keeps all slides of one patient together **within each
-fold**. The slide-level script does not enforce this restriction: a patient can
-appear in more than one partition. This distinction concerns partitioning, not
-whether the downstream model predicts a slide or a patient.
+All use split seed 42. The new slide protocol takes the integer floor of 20%
+of the remaining slides for validation, yielding 1,367/341/428 on CPTAC fold 0.
+The legacy mode retains the original upward rounding. All five folds together
+test each splitting unit once. Only the patient protocols enforce within-fold
+patient isolation. The fixed official BRACS partition is supplied separately
+in `data/BRACS` and uses the same fold 0 with five model seeds.
 
 ## Inputs and label conventions
 
@@ -33,7 +53,7 @@ whether the downstream model predicts a slide or a patient.
   with `WSI Filename`, `Patient Id`, and `WSI label`. Obtain it from the
   [BRACS portal](https://www.bracs.icar.cnr.it/download/) using your dataset access,
   then save it as `inputs/BRACS.xlsx` or pass its actual path. It is not included
-  in the clone. This workbook is needed only for the BRACS patient workflow.
+  in the clone. It is needed only to regenerate BRACS patient folds.
 - CPTAC patient metadata: CSV with `path,STAS`, using bare slide IDs such as
   `C3L-00001-21` rather than full paths or `.svs` filenames.
 
@@ -78,7 +98,7 @@ historical folds.**
 
 ## Usage
 
-Run from `DRL-MIL/`:
+Use the same source directory for these commands.
 
 ```bash
 python -m pip install -c constraints-preprocessing.txt -r process/requirements.txt
@@ -100,7 +120,9 @@ through fold 4. Patient-level outputs are under `BRACS_patient/` and
 `cptac_lung_patient/`, contain `path,STAS,patient_id`, and include a
 `patient_split_summary.csv` with slide/patient/label counts. Existing files at
 the chosen output location are overwritten. The two slide/label manifests are
-bundled; BRACS patient metadata and newly generated output folds are not.
+bundled. The official workbook is external. Bundled paper-protocol slide folds are in
+`data/BRACS_slide` and `data/cptac_lung_slide`. Add `--legacy` to reproduce the
+older `data/BRACS_` and `data/cptac_lung` files in separate output folders.
 The examples use `outputs/` so that historical files in `data/` stay intact.
 
 To check the clone without model weights or restricted metadata, run:
@@ -116,30 +138,14 @@ in for the actual BRACS cohort. For another/smaller cohort, each stratification
 class needs enough patients/rows for five outer folds and the inner stratified
 split; scikit-learn will warn or fail if those conditions are not met.
 
-## Validation on the original inputs
+## Cohort checks
 
-All 60 generated CSVs (two datasets x two splitting units x five folds x three
-partitions) were checked against the original scripts with identical results.
-Every fold covers all slides, has disjoint slide partitions, and contributes
-exactly one test assignment per slide across five folds. Patient splits have
-disjoint grouping IDs in every fold. BRACS contains 547 slides from 189 patients;
-CPTAC-Lung contains 2,136 slides from 441 case groups, including the four
-TCIA-verified cases above.
-
-For comparison, slide-level folds contain patients in multiple partitions:
-79-90 patients per fold for BRACS and 349-367 for CPTAC-Lung. This is expected
-for slide-level evaluation and must not be described as patient-independent.
-All 2,136 CPTAC slide-to-case assignments were checked against official TCIA
-data: 2,134 occur in the linked metadata CSV, while `C3N-02282-25` and
-`C3N-02282-30` are listed under `C3N-02282` in the
-[current TCIA image table](https://pathdb.cancerimagingarchive.net/?order=imageid&page=1908&search_api_fulltext=&sort=asc).
-Using these official case IDs to audit the historical patient folds also gives
-zero within-fold patient overlap. The explicit mapping/strict mode was tested
-separately and its output IDs agree with TCIA.
-
-Validation used pandas 2.3.3 and scikit-learn 1.6.1. This audit covers generated
-splits; it does not retrospectively establish which CSVs were used by a
-particular training run or overwrite the repository's existing data files.
-The subsequent [fresh-clone audit](../tests/README.md#fresh-clone-audit-on-2026-11-08)
-also executed the README commands in a clean Python 3.12 environment and checked
-all 60 resulting CSVs against the files already published in this repository.
+BRACS contains 547 slides from 189 patients. CPTAC contains 2,136 slides from
+441 cases. All 2,136 CPTAC assignments were checked against TCIA. The linked
+metadata CSV covers 2,134 IDs. The remaining two, `C3N-02282-25` and
+`C3N-02282-30`, are listed under `C3N-02282` in the
+[TCIA image table](https://pathdb.cancerimagingarchive.net/?order=imageid&page=1908&search_api_fulltext=&sort=asc).
+Neither patient protocol has within-fold patient overlap. In the new slide
+folds, 79-93 BRACS patients and 355-367 CPTAC cases per fold occur in more
+than one partition. See the [protocol notes](../PROTOCOL.md) for subtype counts
+and the [validation record](../tests/README.md) for test coverage.

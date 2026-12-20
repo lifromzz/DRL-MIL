@@ -205,7 +205,7 @@ def main():
     parser.add_argument("--cptac-csv", help="CSV with path (bare slide ID) and STAS columns")
     parser.add_argument("--cptac-patient-map", help="Optional CSV with path,patient_id for exceptional IDs or all slides")
     parser.add_argument("--strict-cptac", action="store_true", help="Reject slide IDs without an inferred or supplied patient ID")
-    parser.add_argument("--output-root", default=DATA_DIR)
+    parser.add_argument("--output-root", default=os.path.join(ROOT, "outputs", "splits"))
     args = parser.parse_args()
     if args.dataset in ("bracs", "all") and not args.bracs_xlsx:
         parser.error("--bracs-xlsx is required for BRACS")

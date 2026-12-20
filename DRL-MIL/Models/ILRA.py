@@ -143,7 +143,7 @@ class ILRA(nn.Module):
 
 
         initialize_weights(self)
-    def forward(self, x):
+    def forward(self, x, scores=False):
         x=x.unsqueeze(0)
         for block in self.gab_blocks:
             x = block(x)
@@ -153,16 +153,4 @@ class ILRA(nn.Module):
 
         # logits = self.classifier(feat)
 
-        return feat
-
-
-if __name__ == "__main__":
-    model = ILRA(feat_dim=1024, n_classes=2, hidden_feat=256, num_heads=8, topk=1)
-    num_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"num of params: {num_params}")
-
-    x = torch.randn((1600, 768))
-    cluster=torch.randn((8,768))
-    model.eval()
-    logits, prob, y_hat = model(x,)
-    print(f"y shape: {logits.shape}")
+        return (feat, attn_softmax.reshape(-1, x.shape[1]).mean(0)) if scores else feat

@@ -1,25 +1,19 @@
 # DRL-MIL: Reformulating Single-Stream MIL as Cross-Branch Adversarial Dual-Stream Learning for Improved WSI Classification
 
-## Repository layout
+DRL-MIL trains two independent MIL encoders on the same slide. The Direct branch
+predicts from its own embedding. The Gated branch uses a Gated Fusion Unit (GFU)
+to combine its embedding with a detached Direct embedding. At inference, the
+slide probability is the mean of the two branch softmax distributions.
 
-```text
-DRL-MIL/
-  process/             # Patient-level and slide-level five-fold split generation
-    metadata/          # Ordered BRACS and CPTAC-Lung slide/label manifests
-  feature_extraction/  # ResNet and Prov-GigaPath instance feature extraction
-  tests/               # Split regression tests and real-weight feature smoke tests
-  data/                # Existing dataset split CSVs
-  Models/              # MIL backbones and attention modules
-  Lightning/           # Feature-bag loading, training, and evaluation
-  Config/              # Paths, model dimensions, and training configuration
-  train/               # Training entry points
-```
+This repository implements the revised manuscript protocol for ABMIL, ILRAMIL,
+TransMIL and WiKG. See [protocol notes](DRL-MIL/PROTOCOL.md) for differences
+between the written protocol and historical artifacts, including CPTAC subtype
+counts and feature-bank sizes. The implementation is intended for new runs.
+Historical scores have not been regenerated with this revision.
 
 ## Start from a fresh clone
 
-The preprocessing workflow is tested with **Python 3.12 on Windows** in an isolated CPU
-environment and Python 3.9 with CUDA 12.4. The commands below cover preprocessing;
-they do not install the separate full MIL training environment.
+Use Python 3.12. From the directory in which you want to clone the project, run
 
 ```bash
 git clone https://github.com/lifromzz/DRL-MIL.git
@@ -27,64 +21,46 @@ cd DRL-MIL/DRL-MIL
 python -m venv .venv
 ```
 
-Activate the environment with `source .venv/bin/activate` on Linux/macOS or
-`.\.venv\Scripts\Activate.ps1` in Windows PowerShell. If activation is unavailable,
-use `.venv/bin/python` or `.\.venv\Scripts\python.exe` instead of `python` below.
-Keep the working directory at **`DRL-MIL/DRL-MIL`** for all remaining commands.
-The first `DRL-MIL` is the cloned repository; the second is its source directory.
-Paths containing spaces must be quoted.
+Activate with `source .venv/bin/activate` on Linux or `.\.venv\Scripts\Activate.ps1`
+in Windows PowerShell. Keep the inner `DRL-MIL` source directory as your working
+directory for every command below. For the tested Windows CPU setup, run
 
 ```bash
-# Windows/Linux CPU baseline; works without an NVIDIA GPU.
 python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -c constraints-preprocessing.txt -r process/requirements.txt -r feature_extraction/requirements.txt
+python -m pip install -c constraints-preprocessing.txt -r process/requirements.txt -r process/requirements-wsi.txt -r feature_extraction/requirements.txt -r train/requirements.txt
 python -m pip check
+python -m unittest discover -s tests -v
 ```
 
-For a compatible NVIDIA system, use
-`--index-url https://download.pytorch.org/whl/cu124` in the first installation
-command instead. See the [official PyTorch version instructions](https://pytorch.org/get-started/previous-versions/).
-On macOS, use the matching platform-specific PyTorch installation command from
-that page instead of the Windows/Linux wheel-index commands above.
-[constraints-preprocessing.txt](DRL-MIL/constraints-preprocessing.txt) pins the
-main libraries used for this audit. CPU is a functional fallback; a suitable GPU
-is recommended for full-cohort GigaPath extraction.
-If a package download times out, retry the same pip command with
-`--timeout 120 --retries 5`.
+For CUDA 12.4, replace `cpu` with `cu124` in the wheel index. For other platforms
+see [PyTorch installation options](https://pytorch.org/get-started/previous-versions/).
+The [constraints](DRL-MIL/constraints-preprocessing.txt) capture key tested versions.
+If your platform lacks an OpenSlide binary wheel, install the native OpenSlide
+library and the Python binding separately. The unit tests use generated inputs
+and public split files. [Real encoder checks](DRL-MIL/tests/README.md) require weights.
 
-## Dataset preparation and five-fold splits
+## 1. Choose a data partition
 
-The repository now includes both split generators. See
-[split preparation and verification](DRL-MIL/process/README.md) for input schemas,
-commands, label rules, and the official CPTAC case mapping.
+All split files are included in [data](DRL-MIL/data). The training CLI selects
+the corresponding CSVs automatically. The main DRL-MIL comparisons use the first
+three rows. Use each encoder and its matching feature directory separately.
 
-| Script | Unit | Five-fold protocol |
+| CLI protocol | CSV directory | Evaluation |
 | --- | --- | --- |
-| [create_patient_split.py](DRL-MIL/process/create_patient_split.py) | Patient/case | Stratified outer folds on case labels; all slides of a patient stay together within each fold |
-| [create_kflod.py](DRL-MIL/process/create_kflod.py) | Slide | Ordinary outer `KFold`; the inner train/validation split is stratified by slide label |
+| `bracs-official` | `BRACS` | Fixed 395/65/87 train/validation/test slides, five seeds |
+| `bracs-patient` | `BRACS_patient` | BRACS*, 189 patients, five patient-disjoint folds |
+| `cptac-patient` | `cptac_lung_patient` | CPTAC, 441 cases, five patient-disjoint folds |
+| `bracs-slide` | `BRACS_slide` | BRACS*, 547 slides, five stratified slide folds |
+| `cptac-slide` | `cptac_lung_slide` | CPTAC, 2,136 slides, five stratified slide folds |
 
-Both default to seed 42 and five test folds. Validation uses 20% of the remaining
-80%, giving approximately **64% train / 16% validation / 20% test** at the
-respective splitting unit. Slide-level splits can share patients across
-partitions and should not be described as patient-independent evaluation.
+The split seed is 42. Model seeds are 0, 1, 2, 3 and 4. Each non-official run
+uses the fold with its seed number. Both outer and inner splits are stratified
+at the selected unit, giving approximately 64%/16%/20%. Only patient protocols
+guarantee patient isolation. The original slide folds are available through
+`bracs-slide-legacy` and `cptac-slide-legacy`.
 
-The patient-level code uses BRACS `Patient Id` and CPTAC case identifiers.
-The four exceptional CPTAC filenames were checked against the
-[official TCIA subject/image table](https://pathdb.cancerimagingarchive.net/listofimages/528?page=0);
-their case mapping is included in
-[cptac_patient_map.csv](DRL-MIL/process/cptac_patient_map.csv).
-The default preserves historical identifiers and fold assignments. Supplying
-the explicit map with strict mode produces official IDs but may change the
-sorted order and fold assignments; keep that as a separate split version.
-
-The two ordered `path,STAS` manifests are included under
-[process/metadata/](DRL-MIL/process/metadata/README.md), so the slide workflows and
-CPTAC patient workflow can run immediately after installation. BRACS patient
-splits additionally require the official `BRACS.xlsx` from the
-[BRACS download portal](https://www.bracs.icar.cnr.it/download/) (dataset access
-required). Save it as `inputs/BRACS.xlsx`, or substitute its actual path.
-
-From `DRL-MIL/DRL-MIL`:
+To regenerate partitions in a separate folder, use the supplied manifests.
+Only the last command needs the official [BRACS workbook](https://www.bracs.icar.cnr.it/download/).
 
 ```bash
 python process/create_kflod.py --input-csv process/metadata/BRACS.csv --output-dir outputs/splits/BRACS_slide
@@ -93,102 +69,72 @@ python process/create_patient_split.py --dataset cptac --cptac-csv process/metad
 python process/create_patient_split.py --dataset bracs --bracs-xlsx inputs/BRACS.xlsx --output-root outputs/splits
 ```
 
-Each split folder contains `fold0_train.csv`, `fold0_val.csv`, `fold0_test.csv`,
-through fold 4: **15 fold CSVs per dataset/protocol**. Patient folders also contain
-one summary CSV. Examples write under `outputs/` and leave the historical
-`data/` splits intact. Keep manifest row order unchanged to reproduce slide folds.
+See [grouping rules, identifiers and legacy splits](DRL-MIL/process/README.md).
+Use `--split-dir outputs/splits/BRACS_slide` or the corresponding directory to
+train on regenerated files. Checking the bundled folds requires no workbook.
 
-## Instance feature extraction
+## 2. Prepare patches and extract frozen features
 
-The standalone [feature_extraction folder](DRL-MIL/feature_extraction/README.md)
-contains the two original extraction pipelines, packaged with configurable
-paths, shared patch loading, dependency lists, and weight references:
-
-| Extractor | Instance representation | Output |
-| --- | --- | --- |
-| [save_represention.py](DRL-MIL/feature_extraction/save_represention.py) | ResNet layer 3 / layer 4 / concatenation | 1024 / 2048 / 3072 dimensions |
-| [save_represention_Prov-GigaPath.py](DRL-MIL/feature_extraction/save_represention_Prov-GigaPath.py) | Prov-GigaPath tile encoder | 1536 dimensions |
-
-Input is one folder of image patches per slide. Each output bag contains one
-feature vector per patch. The GigaPath slide encoder is not used. ResNet retains
-its original dictionary serialization by default; use **`--output-format tensor`**
-with the current DRL-MIL loader, which expects an `[N,D]` tensor.
+Obtain WSIs from the dataset providers. The following example assumes all
+BRACS slides are under `inputs/BRACS`, with the same base names as the CSVs.
+[Download the encoder weights](DRL-MIL/feature_extraction/README.md) first.
+Use separate slide and feature directories for each cohort.
 
 ```bash
-# First obtain weights as described in feature_extraction/README.md.
-# Replace /path/to/patches with your slide-folder tree of image patches.
-python feature_extraction/save_represention.py --data_dir /path/to/patches --repre_dir outputs/features_resnet --checkpoint feature_extraction/Checkpoint/resnet50-19c8e357.pth --stage stage4 --output-format tensor --bs 1 --num_workers 0 --device cpu
-python feature_extraction/save_represention_Prov-GigaPath.py --data_dir /path/to/patches --repre_dir outputs/features_gigapath --checkpoint-dir feature_extraction/gigapath --bs 1 --num_workers 0 --device cpu
+python process/patch_wsi.py --input inputs/BRACS --output outputs/BRACS/patches
+python feature_extraction/save_represention.py --data_dir outputs/BRACS/patches --repre_dir outputs/BRACS/bt --checkpoint feature_extraction/Checkpoint/bt_rn50_ep200.torch --bs 1 --num_workers 0
+python feature_extraction/save_represention_Prov-GigaPath.py --data_dir outputs/BRACS/patches --repre_dir outputs/BRACS/pg --checkpoint-dir feature_extraction/gigapath --bs 1 --num_workers 0
 ```
 
-These are conservative first-run settings; use `--device cuda` and increase
-batch size/workers as memory permits. Clone alone does not provide WSI patches
-or pretrained weights. Raw WSI tiling is outside these extraction scripts.
+[WSI preprocessing](DRL-MIL/process/patch_wsi.py) uses 5× (2.0 µm/pixel), Otsu
+tissue segmentation and non-overlapping 256 × 256 patches with more than 80%
+tissue. Both encoders use a 224 × 224 center crop and ImageNet normalization.
+Each bag is a CPU tensor `[N,D]` stored as `<slide_id>.pt`. The matching
+`.patches.json` records row order. The encoder batch size is independent of the
+MIL training batch size of one slide.
 
-Large pretrained weights are not stored in this repository:
+| Encoder | Weights | D | Example feature directory |
+| --- | --- | ---: | --- |
+| `pg` | [Prov-GigaPath tile encoder](https://huggingface.co/prov-gigapath/prov-gigapath) | 1536 | `outputs/BRACS/pg` |
+| `bt` | [Pathology Barlow Twins ResNet-50](https://github.com/lunit-io/benchmark-ssl-pathology/releases/tag/pretrained-weights) | 2048 | `outputs/BRACS/bt/stage4` |
 
-- **ResNet:** the supplied local ResNet-50 checkpoint matches the historical
-  [official ImageNet checkpoint](https://download.pytorch.org/models/resnet50-19c8e357.pth).
-  Cite He et al., *Deep Residual Learning for Image Recognition*, CVPR 2016.
-  [Paper](https://arxiv.org/abs/1512.03385).
-- **Prov-GigaPath:** obtain `config.json` and `pytorch_model.bin` from the
-  [official model repository](https://huggingface.co/prov-gigapath/prov-gigapath),
-  following its access requirements. Cite Xu et al., *A whole-slide foundation
-  model for digital pathology from real-world data*, Nature 630, 181-188 (2024).
-  [Paper](https://doi.org/10.1038/s41586-024-07441-w).
+The repository contains no WSIs, feature bags or pretrained weights. Access to
+Prov-GigaPath is managed by its provider. See [encoder references](DRL-MIL/feature_extraction/references.bib).
 
-See the [extractor documentation](DRL-MIL/feature_extraction/README.md) for exact
-preprocessing, checkpoint checksum, output formats, and release validation;
-[BibTeX references](DRL-MIL/feature_extraction/references.bib) are included.
-The supplied ResNet checkpoint is ImageNet pretrained; historical `BT` directory
-names in the training configuration do not identify its pretraining method.
+## 3. Train and evaluate
 
-## Check your installation
+Check the chosen feature bank and partitions before training. These examples
+use the fixed paper hyperparameters. Use `--device cpu` to force CPU execution.
+The default selects CUDA when available.
 
 ```bash
-# No images, model weights, or BRACS account needed for the split tests.
-python -m unittest discover -s tests -p test_splits.py -v
-
-# Actual encoders on generated RGB test patches; download weights first.
-python tests/smoke_features.py --resnet-checkpoint feature_extraction/Checkpoint/resnet50-19c8e357.pth --device cpu
-python tests/smoke_features.py --gigapath-dir feature_extraction/gigapath --device cpu
+python -m train.manage --protocol bracs-patient --model abmil --encoder pg --features outputs/BRACS/pg --phase check
+python -m train.manage --protocol bracs-patient --model abmil --encoder pg --features outputs/BRACS/pg
+python -m train.manage --protocol bracs-official --model ilra --encoder bt --features outputs/BRACS/bt/stage4
 ```
 
-The split tests check all five folds, coverage, label preservation, patient
-isolation, official CPTAC mappings, and equality to the published slide/CPTAC
-patient folds. The BRACS test generates an Excel fixture with the documented
-schema; real BRACS metadata is still required for the actual cohort. Feature
-tests use real supplied weights, verify 1024/2048/3072-dimensional ResNet and
-1536-dimensional GigaPath outputs, and check patch order and ResNet resume/output
-format compatibility. Tests use temporary directories and remove their own
-generated outputs. See the [reproduction audit](DRL-MIL/tests/README.md) for the
-checked environment and limits.
+Choose `--model abmil`, `ilra`, `transmil` or `wikg`. The default trains full
+DRL-MIL for 50 epochs with Adam, learning rate 1e-4, cosine annealing to 5e-6,
+weight decay 1e-5 (zero for ILRAMIL), and β = 0.1. The two encoders, classifiers
+and GFU use one optimizer. Training uses one bag per step and shuffles only the
+training partition. The best checkpoint maximizes validation accuracy. The first
+epoch wins a tie. The test phase restores that checkpoint for each run.
 
-## Training and evaluation
+For hyperparameter selection, run `--phase fit --select-beta`. This fits β in
+{0.1, 0.3, 0.5, 0.7} and writes `beta_selection.json` using mean validation
+accuracy across the five runs. With the winning value fixed, rerun the same
+command with `--phase test --beta VALUE` in place of `--phase fit --select-beta`.
+Keep the other settings and feature bank unchanged. Use a new `--output` for
+retraining. Existing checkpoints are protected against accidental overwrite.
 
-From `DRL-MIL/`, configure dataset, split, and feature paths in `Config/base.py`,
-`Config/args_base.py`, and `Config/train_args.py`, then run:
+Results under `outputs/runs` include validation histories, selected weights,
+per-slide probabilities, and per-run scores. Five-run summaries report the
+mean, sample SD and two-sided Student-t 95% CI for overall accuracy, macro-OvR
+AUC, macro-F1 and multiclass MCC, all in percentage points.
 
-```bash
-python -m train.manage
-```
-
-The configuration contains machine-specific defaults that must be updated for
-your environment. Set `input_dim` and the relevant hidden/input dimensions to
-match the selected feature extractor, and point train/validation/test feature
-paths to its output folder (for ResNet, include the `stage3`, `stage4`, or
-`stage34` subfolder). For patient-level experiments, point the split paths to the
-generated patient split folder and add dataset keys/class counts if using new
-dataset names. The existing `BRACS` configuration uses a fixed fold-0 split;
-`BRACS_` and other configured datasets use fold-indexed paths. Select the intended
-protocol explicitly rather than assuming all entry-point runs use patient CV.
-
-## Models and results
-
-`DRL-MIL/Models/` includes attention-based MIL (`abmil.py`), transformer backbones
-(`TransMIL.py`, `ILRA.py`), the graph-based `WiKG.py`, and model-loading utilities.
-Evaluation reports accuracy, AUC, F1 score, and MCC on datasets including BRACS
-and CPTAC-Lung.
+See [the experiment guide](DRL-MIL/train/README.md) for baselines, ablations,
+20-epoch figure analysis, training budgets and [complexity measurements](DRL-MIL/train/README.md#complexity-measurements). The
+[validation record](DRL-MIL/tests/README.md) describes what has been tested.
 
 ## License and contact
 

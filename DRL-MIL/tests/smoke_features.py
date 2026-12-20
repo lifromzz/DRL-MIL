@@ -57,7 +57,7 @@ def main():
             script = "save_represention.py"
             base_options = ["--checkpoint", args.resnet_checkpoint, "--repre_dir", tmp / "resnet"]
             for stage, dimension in [("stage3", 1024), ("stage4", 2048), ("stage34", 3072)]:
-                options = [*base_options, "--stage", stage, "--output-format", "tensor"]
+                options = base_options if stage == "stage4" else [*base_options, "--stage", stage]
                 run(script, *options)
                 path = tmp / "resnet" / stage / "slide.with.dots.pt"
                 check(path, dimension)
@@ -66,7 +66,8 @@ def main():
                     run(script, *options)
                     if path.stat().st_mtime_ns != stamp:
                         raise AssertionError("Resume overwrote a completed slide")
-            run(script, "--checkpoint", args.resnet_checkpoint, "--repre_dir", tmp / "legacy")
+            run(script, "--checkpoint", args.resnet_checkpoint, "--repre_dir", tmp / "legacy",
+                "--stage", "stage3", "--output-format", "legacy")
             original_format = check(tmp / "legacy/stage3/slide.with.dots.pt", 1024, key="l3")
             tensor_format = check(tmp / "resnet/stage3/slide.with.dots.pt", 1024)
             torch.testing.assert_close(original_format, tensor_format, rtol=0, atol=0)

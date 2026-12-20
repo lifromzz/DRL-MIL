@@ -14,3 +14,4 @@ DRL-MIL/feature_extraction/gigapath/
 DRL-MIL/feature_extraction/features/
 DRL-MIL/outputs/
 DRL-MIL/inputs/
+*.torch

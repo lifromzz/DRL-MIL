@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
-from nystrom_attention import NystromAttention
+from Models.nystrom_attention import NystromAttention
 
 
 class TransLayer(nn.Module):
@@ -20,7 +20,10 @@ class TransLayer(nn.Module):
             dropout=0.1
         )
 
-    def forward(self, x):
+    def forward(self, x, scores=False):
+        if scores:
+            update, cls = self.attn(self.norm(x), return_attn="cls")
+            return x + update, cls
         x = x + self.attn(self.norm(x))
 
         return x
@@ -54,7 +57,7 @@ class TransMIL(nn.Module):
         self.layer2 = TransLayer(dim=512)
         self.norm = nn.LayerNorm(512)
 
-    def forward(self, x):
+    def forward(self, x, scores=False):
 
 
         h = self._fc1(x) #[B, n, 512]
@@ -68,7 +71,7 @@ class TransMIL(nn.Module):
 
         #---->cls_token
         B = h.shape[0]
-        cls_tokens = self.cls_token.expand(B, -1, -1).cuda()
+        cls_tokens = self.cls_token.expand(B, -1, -1)
         h = torch.cat((cls_tokens, h), dim=1)
 
         #---->Translayer x1
@@ -78,15 +81,11 @@ class TransMIL(nn.Module):
         h = self.pos_layer(h, _H, _W) #[B, N, 512]
         
         #---->Translayer x2
-        h = self.layer2(h) #[B, N, 512]
+        if scores:
+            h, cls = self.layer2(h, scores=True)
+        else:
+            h = self.layer2(h) #[B, N, 512]
 
         #---->cls_token
         h = self.norm(h)[:,0]
-        return h
-
-if __name__ == "__main__":
-    data = torch.randn((1, 6000, 1024)).cuda()
-    model = TransMIL(n_classes=2).cuda()
-    print(model.eval())
-    results_dict = model(data = data)
-    print(results_dict)
+        return (h, cls[0, 1:H+1]) if scores else h

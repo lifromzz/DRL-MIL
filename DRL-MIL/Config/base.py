@@ -1,38 +1,40 @@
-import os
-from club import util
+"""Protocols and run identifiers shared by training, validation and analysis."""
+
+from pathlib import Path
+import random
+
+import numpy as np
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+PROTOCOLS = {
+    "bracs-official": ("BRACS", 7),
+    "bracs-patient": ("BRACS_patient", 7),
+    "cptac-patient": ("cptac_lung_patient", 3),
+    "bracs-slide": ("BRACS_slide", 7),
+    "cptac-slide": ("cptac_lung_slide", 3),
+    "bracs-slide-legacy": ("BRACS_", 7),
+    "cptac-slide-legacy": ("cptac_lung", 3),
+}
+SEEDS = (0, 1, 2, 3, 4)
+DIMENSIONS = {"pg": 1536, "bt": 2048}
+BACKBONES = ("abmil", "ilra", "transmil", "wikg")
 
 
-
-def build_dict(datanames,root,last):
-    cur_dict={}
-    for name in datanames:
-        cur_dict[name]=os.path.join(root,name,last)
-    return cur_dict
-
-root="/root/autodl-tmp/sata_aaai/"
-def set_data(args):
-    util.fix_random_seed(args.seed)
-    if args.dataname=="BRACS":
-        args.train_excel_path = os.path.join(root, "data", args.dataname, f"fold0_train.csv")
-        args.val_excel_path = os.path.join(root, "data", args.dataname, f"fold0_val.csv")
-        args.test_excel_path = os.path.join(root, "data", args.dataname, f"fold0_test.csv")
-    else:
-        args.train_excel_path=os.path.join(root,"data",args.dataname,f"fold{args.seed}_train.csv")
-        args.val_excel_path=os.path.join(root,"data",args.dataname,f"fold{args.seed}_val.csv")
-        args.test_excel_path=os.path.join(root,"data",args.dataname,f"fold{args.seed}_test.csv")
-
-    args.test_best_csv_path = "{}/test_kflod_best.csv".format(args.metic_dir)
-    args.test_last_csv_path = "{}/test_kflod_Last.csv".format(args.metic_dir)
+def seed_run(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
 
 
-def reset_run_root(args,run_root,vit=False):
-    if not os.path.exists(run_root):
-        os.makedirs(run_root)
+def fold_for(protocol, seed):
+    return 0 if protocol == "bracs-official" else seed
 
-    args.tensorboard_dir = "{}/{}/{}_{}/log".format(run_root, args.model_name, args.dataname,vit)
-    args.checkpoint_dir = "{}/{}/{}_{}/checkpoint".format(run_root, args.model_name, args.dataname,vit)
-    args.metic_dir = "{}/{}/{}_{}/results".format(run_root, args.model_name, args.dataname,vit)
 
-    if args.checkpoint_dir is not None:
-        if not os.path.exists(args.checkpoint_dir):
-            os.makedirs(args.checkpoint_dir)
+def run_directory(args):
+    tag = (f"{args.variant}_{args.profile}_ep{args.epochs}_{args.metric}_beta{args.beta}"
+           f"_{args.direction}_{args.target}_{'dual' if args.dual_optim else 'shared'}"
+           f"_lr{args.lr}_wd{args.wd}")
+    return args.output / args.protocol / args.encoder / args.model / tag

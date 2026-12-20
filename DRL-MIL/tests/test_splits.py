@@ -49,11 +49,21 @@ class SplitCLITests(unittest.TestCase):
         self.assertEqual(Counter(tests), Counter(expected.path))
 
     def test_slide_cli_matches_published_folds(self):
-        for dataset, published in [("BRACS", "BRACS_"), ("cptac_lung", "cptac_lung")]:
+        for dataset, published in [("BRACS", "BRACS_slide"), ("cptac_lung", "cptac_lung_slide"),
+                                   ("BRACS", "BRACS_"), ("cptac_lung", "cptac_lung")]:
             with self.subTest(dataset=dataset):
                 manifest = ROOT / "process/metadata" / f"{dataset}.csv"
-                output = self.tmp / dataset
-                self.run_script("create_kflod.py", "--input-csv", manifest, "--output-dir", output)
+                output = self.tmp / published
+                legacy = not published.endswith("_slide")
+                self.run_script("create_kflod.py", "--input-csv", manifest, "--output-dir", output,
+                                *(["--legacy"] if legacy else []))
+                if not legacy:
+                    counts = pd.DataFrame([pd.read_csv(output / f"fold{fold}_test.csv").STAS.value_counts()
+                                           for fold in range(5)])
+                    self.assertTrue(((counts.max() - counts.min()) <= 1).all())
+                    if dataset == "cptac_lung":
+                        self.assertEqual([len(pd.read_csv(output / f"fold0_{s}.csv")) for s in SPLITS],
+                                         [1367, 341, 428])
                 self.check_folds(output, pd.read_csv(manifest))
                 for fold in range(5):
                     for split in SPLITS:

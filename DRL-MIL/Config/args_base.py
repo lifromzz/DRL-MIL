@@ -1,61 +1,34 @@
+"""Command-line options for the revised manuscript and its ablations."""
+
 import argparse
+from pathlib import Path
 
-class_dict={
-    "cptac_lung":3,
-    "BRACS":7,
-    "BRACS_": 7
-
-}
-def get_argp(dataname,model_name,vit=None):
-
-    argp = argparse.ArgumentParser()
-    argp.add_argument("--model_name", default=model_name,type=str)
-    argp.add_argument("--dataname", default=dataname,type=str)
-
-    if "_" in dataname and "BRACS" in dataname:
-        dataname = dataname.replace("_", "")
-
-    if vit=="BT":
-        argp.add_argument("--train_data", default=f"/root/autodl-tmp/Dataset/{dataname}/ssl_BT_r50_level1_224/stage4", type=str)
-        argp.add_argument("--test_data", default=f"/root/autodl-tmp/Dataset/{dataname}/ssl_BT_r50_level1_224/stage4", type=str)
-        argp.add_argument("--val_data", default=f"/root/autodl-tmp/Dataset/{dataname}/ssl_BT_r50_level1_224/stage4", type=str)
-        argp.add_argument("--input_dim", default=2048, type=int)  # 1536
-    else:
-        argp.add_argument("--train_data", default=f"/root/autodl-tmp/Dataset/{dataname}/features_gigapath/", type=str)
-        argp.add_argument("--test_data", default=f"/root/autodl-tmp/Dataset/{dataname}/features_gigapath/", type=str)
-        argp.add_argument("--val_data", default=f"/root/autodl-tmp/Dataset/{dataname}/features_gigapath/", type=str)
-        argp.add_argument("--input_dim", default=1536, type=int)  # 1536
-
-    argp.add_argument("--val",default=True,type=bool)
-    argp.add_argument("--nclass", default=class_dict[dataname], type=int)
-
-    if model_name =="ilra" or  model_name =="wikg" or model_name =="transmil":
-        argp.add_argument("--hidden_dim", default=512, type=int)
-    else:
-        argp.add_argument("--hidden_dim", default=2048 if vit=="BT" else 1536, type=int)
-
-    argp.add_argument("--l",default=0.1,type=float)
-
-    if model_name =="ilra":
-        argp.add_argument("--lr", default=1e-4)
-        argp.add_argument("--wd", default=0)
-    else:
-        argp.add_argument("--lr", default=1e-4)
-        argp.add_argument("--wd", default=1e-5)
-
-    argp.add_argument("--start_epoch", default=0, type=int)
-    argp.add_argument("--num_epochs", default=50, type=int)
-    argp.add_argument("--start_seed",default=0,type=int)
-    argp.add_argument("--end_seed",default=5,type=int)
-    argp.add_argument("--epoch_frq",default=-1,type=str)
-    argp.add_argument("--patient", default=100)
+from Config.base import BACKBONES, DIMENSIONS, PROTOCOLS, ROOT, SEEDS
 
 
-    argp.add_argument("--tensorboard_dir", default="./{}/log".format(dataname))
-    argp.add_argument("--checkpoint_dir", default="./{}/checkpoint".format(dataname))
-    argp.add_argument("--metic_dir", default="./{}/results".format(dataname))
-    argp.add_argument("--metric",default="auc")
-    argp.add_argument("--seed", default=0)
-    argp.add_argument("--device", default="cuda")
-
-    return argp
+def get_argp():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--protocol", required=True, choices=PROTOCOLS)
+    parser.add_argument("--encoder", choices=DIMENSIONS, required=True)
+    parser.add_argument("--features", required=True, type=Path, help="Directory containing <slide>.pt files")
+    parser.add_argument("--model", required=True, choices=BACKBONES)
+    parser.add_argument("--split-dir", type=Path, help="Override the directory containing fold CSVs")
+    parser.add_argument("--output", default=ROOT / "outputs/runs", type=Path)
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS), choices=SEEDS)
+    parser.add_argument("--phase", choices=("fit", "test", "both", "check"), default="both",
+                        help="Use fit during model selection. Test only after fixing the configuration.")
+    parser.add_argument("--profile", choices=("main", "figures", "components"), default="main")
+    parser.add_argument("--variant", default="full", choices=(
+        "full", "single", "matched", "basic", "cbas", "gfu", "cosine", "cbas-only", "mean", "direct-only"))
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--metric", choices=("accuracy", "auc"))
+    parser.add_argument("--beta", type=float, default=0.1)
+    parser.add_argument("--direction", choices=("both", "d2g", "g2d"), default="both")
+    parser.add_argument("--target", choices=("confuse-other", "uniform", "top1"), default="confuse-other")
+    parser.add_argument("--dual-optim", action="store_true")
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--wd", type=float)
+    parser.add_argument("--select-beta", action="store_true",
+                        help="Fit 0.1, 0.3, 0.5, 0.7 on all five seeds and rank by mean validation accuracy")
+    return parser

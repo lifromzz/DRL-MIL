@@ -1,30 +1,35 @@
-from train import train_test
-from Config import train_args as args_base
-from Config.base import *
+"""Run from the inner DRL-MIL directory with python -m train.manage."""
+
+from copy import copy
+
+from Config.base import run_directory
+from Config.train_args import get_args
+from train.train_test import check, run_phase, save_json
 
 
-def train(dataname,model_name,vit):
-    args = args_base.get_args(dataname=dataname, model_name=model_name,vit=vit)
+def main(argv=None):
+    args = get_args(argv)
+    if args.phase == "check":
+        return check(args)
+    if args.select_beta:
+        candidates = []
+        for beta in (0.1, 0.3, 0.5, 0.7):
+            candidate = copy(args)
+            candidate.beta = beta
+            summary = run_phase(candidate, testing=False)
+            candidates.append(dict(beta=beta, validation_accuracy=summary["accuracy"]["mean"]))
+        winner = max(candidates, key=lambda row: row["validation_accuracy"])
+        report = dict(candidates=candidates, selected_beta=winner["beta"])
+        for entry in candidates:
+            candidate.beta = entry["beta"]
+            save_json(run_directory(candidate) / "beta_selection.json", report)
+        print(report)
+        return
+    if args.phase in ("fit", "both"):
+        run_phase(args, testing=False)
+    if args.phase in ("test", "both"):
+        run_phase(args, testing=True)
 
-    run_root = f"result"
 
-    reset_run_root(args, run_root,vit=vit)
-    train_test.main(args, train=True, test=True, best=True)
-
-def main(model_name,vit=None):
-
-    train("BRACS", model_name,vit=vit)
-    train("BRACS_", model_name,vit=vit)
-    train("cptac_lung", model_name,vit=vit)
-#
-if __name__ == '__main__':
-
-    main("abmil","PG")
-    main("transmil", "PG")
-    main("ilra", "PG")
-    main("wikg", "PG")
-    main("abmil","BT")
-    main("transmil","BT")
-    main("ilra","BT")
-    main("wikg","BT")
-
+if __name__ == "__main__":
+    main()
