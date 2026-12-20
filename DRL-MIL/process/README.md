@@ -34,14 +34,6 @@ on the same output.
 | --- | --- | --- | --- |
 | `create_patient_split.py` | Patient, then all slides | Five stratified case folds | Stratified by case label |
 | `create_kflod.py` | Slide | Five stratified slide folds | Stratified by STAS |
-| `create_kflod.py --legacy` | Slide | Original unstratified KFold | Stratified by STAS |
-
-All use split seed 42. The new slide protocol takes the integer floor of 20%
-of the remaining slides for validation, yielding 1,367/341/428 on CPTAC fold 0.
-The legacy mode retains the original upward rounding. All five folds together
-test each splitting unit once. Only the patient protocols enforce within-fold
-patient isolation. The fixed official BRACS partition is supplied separately
-in `data/BRACS` and uses the same fold 0 with five model seeds.
 
 ## Inputs and label conventions
 
@@ -121,22 +113,7 @@ through fold 4. Patient-level outputs are under `BRACS_patient/` and
 `patient_split_summary.csv` with slide/patient/label counts. Existing files at
 the chosen output location are overwritten. The two slide/label manifests are
 bundled. The official workbook is external. Bundled paper-protocol slide folds are in
-`data/BRACS_slide` and `data/cptac_lung_slide`. Add `--legacy` to reproduce the
-older `data/BRACS_` and `data/cptac_lung` files in separate output folders.
-The examples use `outputs/` so that historical files in `data/` stay intact.
-
-To check the clone without model weights or restricted metadata, run:
-
-```bash
-python -m unittest discover -s tests -p test_splits.py -v
-```
-
-The tests exercise the real CLIs, compare the manifests' slide folds and CPTAC
-patient folds to `data/`, audit official case grouping, and create a synthetic
-BRACS workbook to check that input path. This synthetic workbook does not stand
-in for the actual BRACS cohort. For another/smaller cohort, each stratification
-class needs enough patients/rows for five outer folds and the inner stratified
-split; scikit-learn will warn or fail if those conditions are not met.
+`data/BRACS_slide` and `data/cptac_lung_slide`.
 
 ## Cohort checks
 
@@ -145,7 +122,3 @@ BRACS contains 547 slides from 189 patients. CPTAC contains 2,136 slides from
 metadata CSV covers 2,134 IDs. The remaining two, `C3N-02282-25` and
 `C3N-02282-30`, are listed under `C3N-02282` in the
 [TCIA image table](https://pathdb.cancerimagingarchive.net/?order=imageid&page=1908&search_api_fulltext=&sort=asc).
-Neither patient protocol has within-fold patient overlap. In the new slide
-folds, 79-93 BRACS patients and 355-367 CPTAC cases per fold occur in more
-than one partition. See the [protocol notes](../PROTOCOL.md) for subtype counts
-and the [validation record](../tests/README.md) for test coverage.

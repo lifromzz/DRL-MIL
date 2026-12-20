@@ -5,11 +5,7 @@ predicts from its own embedding. The Gated branch uses a Gated Fusion Unit (GFU)
 to combine its embedding with a detached Direct embedding. At inference, the
 slide probability is the mean of the two branch softmax distributions.
 
-This repository implements the revised manuscript protocol for ABMIL, ILRAMIL,
-TransMIL and WiKG. See [protocol notes](DRL-MIL/PROTOCOL.md) for differences
-between the written protocol and historical artifacts, including CPTAC subtype
-counts and feature-bank sizes. The implementation is intended for new runs.
-Historical scores have not been regenerated with this revision.
+DRL-MIL supports ABMIL, ILRAMIL, TransMIL and WiKG.
 
 ## Start from a fresh clone
 
@@ -29,15 +25,11 @@ directory for every command below. For the tested Windows CPU setup, run
 python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -c constraints-preprocessing.txt -r process/requirements.txt -r process/requirements-wsi.txt -r feature_extraction/requirements.txt -r train/requirements.txt
 python -m pip check
-python -m unittest discover -s tests -v
 ```
 
-For CUDA 12.4, replace `cpu` with `cu124` in the wheel index. For other platforms
-see [PyTorch installation options](https://pytorch.org/get-started/previous-versions/).
 The [constraints](DRL-MIL/constraints-preprocessing.txt) capture key tested versions.
 If your platform lacks an OpenSlide binary wheel, install the native OpenSlide
-library and the Python binding separately. The unit tests use generated inputs
-and public split files. [Real encoder checks](DRL-MIL/tests/README.md) require weights.
+library and the Python binding separately.
 
 ## 1. Choose a data partition
 
@@ -53,12 +45,6 @@ three rows. Use each encoder and its matching feature directory separately.
 | `bracs-slide` | `BRACS_slide` | BRACS*, 547 slides, five stratified slide folds |
 | `cptac-slide` | `cptac_lung_slide` | CPTAC, 2,136 slides, five stratified slide folds |
 
-The split seed is 42. Model seeds are 0, 1, 2, 3 and 4. Each non-official run
-uses the fold with its seed number. Both outer and inner splits are stratified
-at the selected unit, giving approximately 64%/16%/20%. Only patient protocols
-guarantee patient isolation. The original slide folds are available through
-`bracs-slide-legacy` and `cptac-slide-legacy`.
-
 To regenerate partitions in a separate folder, use the supplied manifests.
 Only the last command needs the official [BRACS workbook](https://www.bracs.icar.cnr.it/download/).
 
@@ -69,9 +55,8 @@ python process/create_patient_split.py --dataset cptac --cptac-csv process/metad
 python process/create_patient_split.py --dataset bracs --bracs-xlsx inputs/BRACS.xlsx --output-root outputs/splits
 ```
 
-See [grouping rules, identifiers and legacy splits](DRL-MIL/process/README.md).
 Use `--split-dir outputs/splits/BRACS_slide` or the corresponding directory to
-train on regenerated files. Checking the bundled folds requires no workbook.
+train on regenerated files.
 
 ## 2. Prepare patches and extract frozen features
 
@@ -131,10 +116,6 @@ Results under `outputs/runs` include validation histories, selected weights,
 per-slide probabilities, and per-run scores. Five-run summaries report the
 mean, sample SD and two-sided Student-t 95% CI for overall accuracy, macro-OvR
 AUC, macro-F1 and multiclass MCC, all in percentage points.
-
-See [the experiment guide](DRL-MIL/train/README.md) for baselines, ablations,
-20-epoch figure analysis, training budgets and [complexity measurements](DRL-MIL/train/README.md#complexity-measurements). The
-[validation record](DRL-MIL/tests/README.md) describes what has been tested.
 
 ## License and contact
 

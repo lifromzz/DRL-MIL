@@ -58,5 +58,4 @@ the settings and filenames match. Use a new directory if image contents or
 model files change. A filename check cannot detect changes within images.
 Do not reuse older ImageNet feature files. Empty slide folders are skipped at
 extraction and missing bags raise an error in training. Increase `--bs` and
-`--num_workers` as memory allows. The [encoder smoke tests](../tests/README.md)
-use two temporary patches and no cohort data.
+`--num_workers` as memory allows.
